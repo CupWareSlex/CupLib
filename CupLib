@@ -1,0 +1,547 @@
+local Players=game:GetService("Players")
+local TweenService=game:GetService("TweenService")
+local HttpService=game:GetService("HttpService")
+local Lighting=game:GetService("Lighting")
+local player=Players.LocalPlayer
+local guiParent=player:WaitForChild("PlayerGui")
+
+local function tw(o,props,t,style,dir)
+    local info=TweenInfo.new(t or 0.35,style or Enum.EasingStyle.Quad,dir or Enum.EasingDirection.Out)
+    local x=TweenService:Create(o,info,props) x:Play() return x
+end
+
+local function safeLoad(str)
+    local f,err=loadstring(str)
+    if f then local ok,res=pcall(f) return ok,res end
+    return false,err
+end
+
+local function parseRGB(s,default)
+    if typeof(s)=="Color3" then return s end
+    if type(s)~="string" then return default end
+    local r,g,b=s:match("(%d+)%s*,%s*(%d+)%s*,%s*(%d+)")
+    r=tonumber(r or "") g=tonumber(g or "") b=tonumber(b or "")
+    if r and g and b then r=math.clamp(r,0,255) g=math.clamp(g,0,255) b=math.clamp(b,0,255) return Color3.fromRGB(r,g,b) end
+    return default
+end
+
+local FS_AVAILABLE=false
+do
+    local ok=pcall(function() return writefile and readfile end)
+    if ok and writefile and readfile then FS_AVAILABLE=true end
+end
+local SAVE_PATH="CupWare_Data.json"
+local State={items={}, loaded=false}
+
+local function tryLoad()
+    if FS_AVAILABLE then
+        local ok,content=pcall(function() return readfile(SAVE_PATH) end)
+        if ok and content and #content>0 then
+            local ok2,data=pcall(function() return HttpService:JSONDecode(content) end)
+            if ok2 and type(data)=="table" and data.items then State.items=data.items State.loaded=true end
+        end
+    end
+end
+local function trySave()
+    local payload=HttpService:JSONEncode({items=State.items})
+    if FS_AVAILABLE then pcall(function() writefile(SAVE_PATH,payload) end) end
+    getgenv().CupWare_Save=payload
+end
+
+local blur=Instance.new("BlurEffect")
+blur.Size=0 blur.Parent=Lighting
+
+local screen=Instance.new("ScreenGui")
+screen.IgnoreGuiInset=true
+screen.ResetOnSpawn=false
+screen.Name="CupWare"
+screen.Parent=guiParent
+
+local shade=Instance.new("Frame")
+shade.BackgroundColor3=Color3.new(0,0,0)
+shade.BackgroundTransparency=1
+shade.Size=UDim2.new(1,0,1,0)
+shade.Parent=screen
+
+local root=Instance.new("Frame")
+root.AnchorPoint=Vector2.new(0.5,0.5)
+root.Position=UDim2.new(0.5,0,1.2,0)
+root.Size=UDim2.new(0.92,0,0.86,0)
+root.BackgroundColor3=Color3.fromRGB(20,20,20)
+root.BackgroundTransparency=0.15
+root.BorderColor3=Color3.fromRGB(255,140,0)
+root.BorderSizePixel=2
+root.ClipsDescendants=true
+root.Parent=screen
+
+local rc=Instance.new("UICorner") rc.CornerRadius=UDim.new(0,16) rc.Parent=root
+
+local header=Instance.new("Frame")
+header.BackgroundTransparency=1
+header.Size=UDim2.new(1,0,0,54)
+header.Parent=root
+
+local title=Instance.new("TextLabel")
+title.BackgroundTransparency=1
+title.Size=UDim2.new(1,-64,1,0)
+title.Position=UDim2.new(0,16,0,0)
+title.Font=Enum.Font.GothamBold
+title.TextScaled=true
+title.Text="Cup Ware"
+title.TextColor3=Color3.fromRGB(255,170,60)
+title.TextTransparency=1
+title.Parent=header
+
+local closeX=Instance.new("TextButton")
+closeX.Size=UDim2.new(0,36,0,36)
+closeX.Position=UDim2.new(1,-44,0.5,-18)
+closeX.BackgroundColor3=Color3.fromRGB(0,0,0)
+closeX.BackgroundTransparency=0.25
+closeX.BorderColor3=Color3.fromRGB(20,110,255)
+closeX.BorderSizePixel=2
+closeX.Font=Enum.Font.GothamBlack
+closeX.Text="X"
+closeX.TextSize=20
+closeX.TextColor3=Color3.fromRGB(20,110,255)
+closeX.Parent=header
+local cxC=Instance.new("UICorner") cxC.CornerRadius=UDim.new(0,6) cxC.Parent=closeX
+
+local tabbar=Instance.new("Frame")
+tabbar.Size=UDim2.new(1,0,0,40)
+tabbar.Position=UDim2.new(0,0,0,54)
+tabbar.BackgroundTransparency=1
+tabbar.Parent=root
+
+local function makeTabButton(txt,ix)
+    local b=Instance.new("TextButton")
+    b.Size=UDim2.new(0,140,1,0)
+    b.Position=UDim2.new(0,16+(ix-1)*150,0,0)
+    b.BackgroundColor3=Color3.fromRGB(0,0,0)
+    b.BackgroundTransparency=0.25
+    b.BorderColor3=Color3.fromRGB(255,140,0)
+    b.BorderSizePixel=2
+    b.AutoButtonColor=false
+    b.Font=Enum.Font.GothamSemibold
+    b.Text=txt
+    b.TextSize=18
+    b.TextColor3=Color3.fromRGB(255,170,60)
+    b.Parent=tabbar
+    local c=Instance.new("UICorner") c.CornerRadius=UDim.new(0,8) c.Parent=b
+    b.MouseEnter:Connect(function() tw(b,{BackgroundTransparency=0.1},0.18) end)
+    b.MouseLeave:Connect(function() tw(b,{BackgroundTransparency=0.25},0.18) end)
+    return b
+end
+
+local pages=Instance.new("Frame")
+pages.BackgroundTransparency=1
+pages.Size=UDim2.new(1,0,1,-(54+40))
+pages.Position=UDim2.new(0,0,0,54+40)
+pages.Parent=root
+
+local pageButtons=Instance.new("Frame")
+pageButtons.BackgroundTransparency=1
+pageButtons.Size=UDim2.new(1,0,1,0)
+pageButtons.Visible=true
+pageButtons.Parent=pages
+
+local pageCreate=Instance.new("Frame")
+pageCreate.BackgroundTransparency=1
+pageCreate.Size=UDim2.new(1,0,1,0)
+pageCreate.Visible=false
+pageCreate.Parent=pages
+
+local tabButtons={}
+tabButtons.Buttons=makeTabButton("Buttons",1)
+tabButtons.Create=makeTabButton("Create",2)
+
+local function switchTo(pageName)
+    local target=(pageName=="Buttons") and pageButtons or pageCreate
+    local other=(target==pageButtons) and pageCreate or pageButtons
+    if other.Visible then
+        tw(other,{BackgroundTransparency=1},0.18)
+        task.wait(0.18)
+        other.Visible=false
+    end
+    target.BackgroundTransparency=1
+    target.Visible=true
+    tw(target,{BackgroundTransparency=0},0.22)
+end
+
+tabButtons.Buttons.MouseButton1Click:Connect(function() switchTo("Buttons") end)
+tabButtons.Create.MouseButton1Click:Connect(function() switchTo("Create") end)
+
+local btnScroll=Instance.new("ScrollingFrame")
+btnScroll.Size=UDim2.new(1,-32,1,-16)
+btnScroll.Position=UDim2.new(0,16,0,8)
+btnScroll.BackgroundTransparency=1
+btnScroll.ScrollBarThickness=6
+btnScroll.Parent=pageButtons
+
+local grid=Instance.new("UIGridLayout")
+grid.CellSize=UDim2.new(0,220,0,64)
+grid.CellPadding=UDim2.new(0,12,0,12)
+grid.SortOrder=Enum.SortOrder.LayoutOrder
+grid.Parent=btnScroll
+
+local function makeDecorLine(parent,y)
+    local l=Instance.new("Frame")
+    l.BackgroundColor3=Color3.fromRGB(255,140,0)
+    l.BackgroundTransparency=0.8
+    l.Size=UDim2.new(1,0,0,1)
+    l.Position=UDim2.new(0,0,0,y)
+    l.Parent=parent
+end
+makeDecorLine(root,0) makeDecorLine(root,1)
+
+local function styledButton()
+    local b=Instance.new("TextButton")
+    b.BackgroundColor3=Color3.fromRGB(0,0,0)
+    b.BackgroundTransparency=0.25
+    b.BorderColor3=Color3.fromRGB(255,140,0)
+    b.BorderSizePixel=2
+    b.AutoButtonColor=false
+    b.Font=Enum.Font.GothamSemibold
+    b.TextSize=18
+    b.TextColor3=Color3.fromRGB(255,170,60)
+    local c=Instance.new("UICorner") c.CornerRadius=UDim.new(0,8) c.Parent=b
+    b.MouseEnter:Connect(function() tw(b,{BackgroundTransparency=0.08},0.15) end)
+    b.MouseLeave:Connect(function() tw(b,{BackgroundTransparency=0.25},0.18) end)
+    return b
+end
+
+local function pillLabel(parent,text,pos,size)
+    local f=Instance.new("Frame")
+    f.BackgroundColor3=Color3.fromRGB(0,0,0)
+    f.BackgroundTransparency=0.3
+    f.BorderColor3=Color3.fromRGB(255,140,0)
+    f.BorderSizePixel=2
+    f.Position=pos
+    f.Size=size
+    f.Parent=parent
+    local c=Instance.new("UICorner") c.CornerRadius=UDim.new(0,10) c.Parent=f
+    local t=Instance.new("TextLabel")
+    t.BackgroundTransparency=1
+    t.Size=UDim2.new(1,-16,1,0)
+    t.Position=UDim2.new(0,8,0,0)
+    t.Font=Enum.Font.GothamMedium
+    t.TextSize=18
+    t.TextXAlignment=Enum.TextXAlignment.Left
+    t.TextColor3=Color3.fromRGB(255,170,60)
+    t.Text=text
+    t.Parent=f
+    return f,t
+end
+
+local function textField(parent,ph,pos,size)
+    local tb=Instance.new("TextBox")
+    tb.BackgroundColor3=Color3.fromRGB(0,0,0)
+    tb.BackgroundTransparency=0.25
+    tb.BorderColor3=Color3.fromRGB(255,140,0)
+    tb.BorderSizePixel=2
+    tb.Font=Enum.Font.Gotham
+    tb.TextSize=18
+    tb.TextColor3=Color3.fromRGB(235,235,235)
+    tb.PlaceholderText=ph
+    tb.ClearTextOnFocus=false
+    tb.Size=size
+    tb.Position=pos
+    tb.TextXAlignment=Enum.TextXAlignment.Left
+    tb.TextYAlignment=Enum.TextYAlignment.Center
+    tb.Parent=parent
+    local c=Instance.new("UICorner") c.CornerRadius=UDim.new(0,8) c.Parent=tb
+    tb.Focused:Connect(function() tw(tb,{BackgroundTransparency=0.1},0.12) end)
+    tb.FocusLost:Connect(function() tw(tb,{BackgroundTransparency=0.25},0.2) end)
+    return tb
+end
+
+local leftPanel=Instance.new("Frame")
+leftPanel.BackgroundTransparency=1
+leftPanel.Size=UDim2.new(0.32,0,1,-16)
+leftPanel.Position=UDim2.new(0,16,0,8)
+leftPanel.Parent=pageCreate
+
+local rightPanel=Instance.new("Frame")
+rightPanel.BackgroundTransparency=1
+rightPanel.Size=UDim2.new(0.64,0,1,-16)
+rightPanel.Position=UDim2.new(0.36,0,0,8)
+rightPanel.Parent=pageCreate
+
+local list=Instance.new("ScrollingFrame")
+list.BackgroundTransparency=1
+list.ScrollBarThickness=6
+list.Size=UDim2.new(1,0,1,-104)
+list.Position=UDim2.new(0,0,0,96)
+list.Parent=leftPanel
+
+local listLayout=Instance.new("UIListLayout")
+listLayout.Padding=UDim.new(0,8)
+listLayout.Parent=list
+
+local addBtn=styledButton()
+addBtn.Text="+ New Button"
+addBtn.Size=UDim2.new(1,0,0,40)
+addBtn.Parent=leftPanel
+
+local addSli=styledButton()
+addSli.Text="+ New Slider"
+addSli.Size=UDim2.new(1,0,0,40)
+addSli.Position=UDim2.new(0,0,0,48)
+addSli.Parent=leftPanel
+
+local selBox=Instance.new("Frame")
+selBox.BackgroundTransparency=1
+selBox.Size=UDim2.new(1,0,0,40)
+selBox.Position=UDim2.new(0,0,1,-40)
+selBox.Parent=leftPanel
+local selText=Instance.new("TextLabel")
+selText.BackgroundTransparency=1
+selText.Size=UDim2.new(1,0,1,0)
+selText.Font=Enum.Font.GothamMedium
+selText.TextSize=16
+selText.TextColor3=Color3.fromRGB(200,200,200)
+selText.Text="Selected: None"
+selText.Parent=selBox
+
+local nameField=textField(rightPanel,"Name",UDim2.new(0,0,0,0),UDim2.new(0.6,0,0,40))
+local colorField=textField(rightPanel,"Color (R,G,B)",UDim2.new(0,0,0,48),UDim2.new(0.6,0,0,40))
+local scriptFrame,scriptLabel=pillLabel(rightPanel,"Button/Slider Script",UDim2.new(0,0,0,96),UDim2.new(1,0,0,28))
+local scriptBox=Instance.new("TextBox")
+scriptBox.BackgroundColor3=Color3.fromRGB(0,0,0)
+scriptBox.BackgroundTransparency=0.25
+scriptBox.BorderColor3=Color3.fromRGB(255,140,0)
+scriptBox.BorderSizePixel=2
+scriptBox.Font=Enum.Font.Code
+scriptBox.TextSize=16
+scriptBox.TextColor3=Color3.fromRGB(235,235,235)
+scriptBox.TextXAlignment=Enum.TextXAlignment.Left
+scriptBox.TextYAlignment=Enum.TextYAlignment.Top
+scriptBox.MultiLine=true
+scriptBox.ClearTextOnFocus=false
+scriptBox.TextWrapped=true
+scriptBox.PlaceholderText="Paste code here. For sliders, use the variable 'value' inside your script."
+scriptBox.Size=UDim2.new(1,0,0.5,0)
+scriptBox.Position=UDim2.new(0,0,0,128)
+scriptBox.Parent=rightPanel
+local scC=Instance.new("UICorner") scC.CornerRadius=UDim.new(0,8) scC.Parent=scriptBox
+
+local minField=textField(rightPanel,"Slider Min (e.g. 0)",UDim2.new(0,0,0,128+scriptBox.Size.Y.Offset+12),UDim2.new(0.29,0,0,40))
+local maxField=textField(rightPanel,"Slider Max (e.g. 100)",UDim2.new(0.31,12,0,128+scriptBox.Size.Y.Offset+12),UDim2.new(0.29,0,0,40))
+local defField=textField(rightPanel,"Slider Default",UDim2.new(0.62,24,0,128+scriptBox.Size.Y.Offset+12),UDim2.new(0.29,0,0,40))
+
+local saveBtn=styledButton()
+saveBtn.Text="Save"
+saveBtn.Size=UDim2.new(0,140,0,44)
+saveBtn.Position=UDim2.new(0,0,1,-48)
+saveBtn.Parent=rightPanel
+
+local delBtn=styledButton()
+delBtn.Text="Delete"
+delBtn.Size=UDim2.new(0,140,0,44)
+delBtn.Position=UDim2.new(0,152,1,-48)
+delBtn.Parent=rightPanel
+
+local testBtn=styledButton()
+testBtn.Text="Test"
+testBtn.Size=UDim2.new(0,140,0,44)
+testBtn.Position=UDim2.new(0,304,1,-48)
+testBtn.Parent=rightPanel
+
+local function newItem(t)
+    local item={
+        id=HttpService:GenerateGUID(false),
+        type=t,                     -- "button" or "slider"
+        name=(t=="button" and "New Button") or "New Slider",
+        color="255,140,0",
+        script="print('Cup Ware "..t.." executed')",
+        min=0,max=100,default=50
+    }
+    table.insert(State.items,item)
+    trySave()
+    return item
+end
+
+local selected=nil
+local listButtons={}
+local function refreshList()
+    for _,b in ipairs(list:GetChildren()) do if b:IsA("TextButton") then b:Destroy() end end
+    listButtons={}
+    for i,item in ipairs(State.items) do
+        local b=styledButton()
+        b.Text=string.format("[%s] %s",item.type=="button" and "BTN" or "SLI",item.name)
+        b.Size=UDim2.new(1,0,0,36)
+        b.Parent=list
+        b.MouseButton1Click:Connect(function()
+            selected=item
+            selText.Text="Selected: "..item.name
+            nameField.Text=item.name or ""
+            colorField.Text=item.color or "255,140,0"
+            scriptBox.Text=item.script or ""
+            minField.Text=tostring(item.min or 0)
+            maxField.Text=tostring(item.max or 100)
+            defField.Text=tostring(item.default or 50)
+        end)
+        table.insert(listButtons,b)
+    end
+    btnScroll.CanvasSize=UDim2.new(0,0,0,grid.AbsoluteContentSize.Y)
+end
+listLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
+    list.CanvasSize=UDim2.new(0,0,0,listLayout.AbsoluteContentSize.Y+12)
+end)
+
+addBtn.MouseButton1Click:Connect(function()
+    local it=newItem("button")
+    refreshList()
+    for _,v in ipairs(State.items) do if v.id==it.id then selected=v break end end
+    selText.Text="Selected: "..selected.name
+end)
+addSli.MouseButton1Click:Connect(function()
+    local it=newItem("slider")
+    refreshList()
+    for _,v in ipairs(State.items) do if v.id==it.id then selected=v break end end
+    selText.Text="Selected: "..selected.name
+end)
+
+saveBtn.MouseButton1Click:Connect(function()
+    if not selected then return end
+    selected.name = nameField.Text~="" and nameField.Text or selected.name
+    selected.color = colorField.Text~="" and colorField.Text or selected.color
+    selected.script = scriptBox.Text or selected.script
+    if selected.type=="slider" then
+        local mi=tonumber(minField.Text) or 0
+        local ma=tonumber(maxField.Text) or 100
+        if ma<=mi then ma=mi+1 end
+        local de=tonumber(defField.Text) or mi
+        de=math.clamp(de,mi,ma)
+        selected.min=mi selected.max=ma selected.default=de
+    end
+    trySave()
+    refreshList()
+    tw(saveBtn,{TextColor3=Color3.fromRGB(255,255,255)},0.12)
+    task.delay(0.18,function() tw(saveBtn,{TextColor3=Color3.fromRGB(255,170,60)},0.18) end)
+end)
+
+delBtn.MouseButton1Click:Connect(function()
+    if not selected then return end
+    for i,v in ipairs(State.items) do if v.id==selected.id then table.remove(State.items,i) break end end
+    selected=nil
+    selText.Text="Selected: None"
+    nameField.Text="" colorField.Text="" scriptBox.Text="" minField.Text="" maxField.Text="" defField.Text=""
+    trySave()
+    refreshList()
+end)
+
+testBtn.MouseButton1Click:Connect(function()
+    if not selected then return end
+    if selected.type=="button" then
+        safeLoad(selected.script)
+    else
+        local value=selected.default or 0
+        local wrapper="local value="..tostring(value).."\n"..(selected.script or "")
+        safeLoad(wrapper)
+    end
+end)
+
+local function rebuildButtonsTab()
+    for _,child in ipairs(btnScroll:GetChildren()) do
+        if child:IsA("TextButton") or child:IsA("Frame") then child:Destroy() end
+    end
+    for i,item in ipairs(State.items) do
+        if item.type=="button" then
+            local b=styledButton()
+            b.Size=UDim2.new(0,220,0,64)
+            b.Text=item.name or "Button"
+            b.TextColor3=Color3.fromRGB(255,170,60)
+            b.BackgroundColor3=Color3.fromRGB(0,0,0)
+            b.BorderColor3=Color3.fromRGB(255,140,0)
+            b.Parent=btnScroll
+            b.MouseButton1Click:Connect(function()
+                local ok,_=safeLoad(item.script or "")
+                tw(b,{Position=b.Position+UDim2.new(0,0,-0.02,0)},0.08,Enum.EasingStyle.Sine)
+                task.delay(0.08,function() tw(b,{Position=b.Position+UDim2.new(0,0,0.02,0)},0.12,Enum.EasingStyle.Sine) end)
+            end)
+        else
+            local f=Instance.new("Frame")
+            f.Size=UDim2.new(0,220,0,64)
+            f.BackgroundColor3=Color3.fromRGB(0,0,0)
+            f.BackgroundTransparency=0.25
+            f.BorderColor3=Color3.fromRGB(255,140,0)
+            f.BorderSizePixel=2
+            f.Parent=btnScroll
+            local c=Instance.new("UICorner") c.CornerRadius=UDim.new(0,8) c.Parent=f
+
+            local lbl=Instance.new("TextLabel")
+            lbl.BackgroundTransparency=1
+            lbl.Text=(item.name or "Slider")
+            lbl.Font=Enum.Font.GothamMedium
+            lbl.TextSize=18
+            lbl.TextColor3=Color3.fromRGB(255,170,60)
+            lbl.TextXAlignment=Enum.TextXAlignment.Left
+            lbl.Size=UDim2.new(1,-16,0,26)
+            lbl.Position=UDim2.new(0,8,0,4)
+            lbl.Parent=f
+
+            local bar=Instance.new("Frame")
+            bar.BackgroundColor3=Color3.fromRGB(40,40,40)
+            bar.BorderSizePixel=0
+            bar.Size=UDim2.new(1,-16,0,10)
+            bar.Position=UDim2.new(0,8,1,-22)
+            bar.Parent=f
+            local bc=Instance.new("UICorner") bc.CornerRadius=UDim.new(0,6) bc.Parent=bar
+
+            local fill=Instance.new("Frame")
+            fill.BackgroundColor3=Color3.fromRGB(255,140,0)
+            fill.Size=UDim2.new(((item.default or item.min or 0)-(item.min or 0))/math.max(1,(item.max or 100)-(item.min or 0)),0,1,0)
+            fill.Parent=bar
+            local fc=Instance.new("UICorner") fc.CornerRadius=UDim.new(0,6) fc.Parent=fill
+
+            local dragging=false
+            f.InputBegan:Connect(function(i) if i.UserInputType==Enum.UserInputType.MouseButton1 or i.UserInputType==Enum.UserInputType.Touch then dragging=true end end)
+            f.InputEnded:Connect(function(i) if i.UserInputType==Enum.UserInputType.MouseButton1 or i.UserInputType==Enum.UserInputType.Touch then dragging=false end end)
+            f.InputChanged:Connect(function(i)
+                if dragging and (i.UserInputType==Enum.UserInputType.MouseMovement or i.UserInputType==Enum.UserInputType.Touch) then
+                    local x=math.clamp((i.Position and i.Position.X or i.Delta.X)-bar.AbsolutePosition.X,0,bar.AbsoluteSize.X)
+                    local alpha=x/bar.AbsoluteSize.X
+                    fill.Size=UDim2.new(alpha,0,1,0)
+                    local value=math.floor((item.min or 0)+(item.max-(item.min or 0))*alpha)
+                    local wrapper="local value="..tostring(value).."\n"..(item.script or "")
+                    safeLoad(wrapper)
+                end
+            end)
+        end
+    end
+    btnScroll.CanvasSize=UDim2.new(0,0,0,grid.AbsoluteContentSize.Y)
+end
+grid:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
+    btnScroll.CanvasSize=UDim2.new(0,0,0,grid.AbsoluteContentSize.Y+12)
+end)
+
+local function applyToSelectedToTab()
+    rebuildButtonsTab()
+end
+
+saveBtn.MouseButton1Click:Connect(applyToSelectedToTab)
+delBtn.MouseButton1Click:Connect(applyToSelectedToTab)
+addBtn.MouseButton1Click:Connect(applyToSelectedToTab)
+addSli.MouseButton1Click:Connect(applyToSelectedToTab)
+
+tryLoad()
+refreshList()
+rebuildButtonsTab()
+
+shade.BackgroundTransparency=1
+tw(shade,{BackgroundTransparency=0.5},0.25)
+tw(blur,{Size=20},0.35)
+root.Position=UDim2.new(0.5,0,1.2,0)
+tw(root,{Position=UDim2.new(0.5,0,0.5,0)},0.45,Enum.EasingStyle.Quint)
+
+tw(title,{TextTransparency=0},0.4)
+
+closeX.MouseButton1Click:Connect(function()
+    tw(root,{Position=UDim2.new(0.5,0,0.4,0)},0.18,Enum.EasingStyle.Sine)
+    task.delay(0.18,function()
+        tw(root,{Position=UDim2.new(0.5,0,1.3,0)},0.32,Enum.EasingStyle.Back,Enum.EasingDirection.In)
+        tw(shade,{BackgroundTransparency=1},0.28)
+        tw(blur,{Size=0},0.28)
+        task.delay(0.34,function() screen:Destroy() end)
+    end)
+end)
